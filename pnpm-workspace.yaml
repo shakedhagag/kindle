@@ -1,0 +1,23 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+catalogMode: prefer
+
+catalog:
+  effect: 4.1.7
+  "@effect/vitest": 4.1.7
+  "@effect/platform-node": 4.1.7
+  "@effect/sql-sqlite-node": 4.1.7
+  "@types/node": ^26
+  typescript: ^7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plus: 1.8.0
+overrides:
+  vite@*: "catalog:"
+peerDependencyRules:
+  allowAny:
+    - vite
+  allowedVersions:
+    vite: "*"
