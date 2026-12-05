@@ -1,6 +1,15 @@
-import { DateTime, Schema } from "effect";
+import { DateTime, Schema, Option } from "effect";
 import { expect, test } from "vite-plus/test";
-import { ASIN, Book, Highlight, Note, ProgressSnapshot } from "../src/index.ts";
+import {
+  ASIN,
+  Book,
+  Highlight,
+  finishedOn,
+  Note,
+  Position,
+  positionToLocation,
+  ProgressSnapshot,
+} from "../src/index.ts";
 
 const bookData = { asin: "B00X", title: "Some Title", authors: ["Some Author"] };
 const otherBookData = { asin: "B00Y", title: "Other Title", authors: ["Other Author"] };
@@ -56,4 +65,143 @@ test("decoding a valid Progress Snapshot gives a ProgressSnapshot", () => {
     takenAt: DateTime.nowUnsafe(),
   });
   expect(snapshot).toBeInstanceOf(ProgressSnapshot);
+});
+
+test("End equal start gives Option.none() for ProgressSnapshot", () => {
+  const snapshot = Schema.decodeUnknownSync(ProgressSnapshot)({
+    book: bookData,
+    position: 10,
+    start: 10,
+    end: 10,
+    takenAt: DateTime.nowUnsafe(),
+  });
+  expect(snapshot.progress()).toEqual(Option.none());
+});
+
+test("progress() returns the correct percentage for a ProgressSnapshot", () => {
+  const snapshot = Schema.decodeUnknownSync(ProgressSnapshot)({
+    book: bookData,
+    position: 5,
+    start: 0,
+    end: 10,
+    takenAt: DateTime.nowUnsafe(),
+  });
+  expect(snapshot.progress()).toEqual(Option.some(50));
+});
+
+test("progress() returns the correct percentage for a ProgressSnapshot with non-zero start", () => {
+  const snapshot = Schema.decodeUnknownSync(ProgressSnapshot)({
+    book: bookData,
+    position: 15,
+    start: 10,
+    end: 20,
+    takenAt: DateTime.nowUnsafe(),
+  });
+  expect(snapshot.progress()).toEqual(Option.some(50));
+});
+
+test("position is less than start gives Option.none() for ProgressSnapshot", () => {
+  const snapshot = Schema.decodeUnknownSync(ProgressSnapshot)({
+    book: bookData,
+    position: 5,
+    start: 10,
+    end: 20,
+    takenAt: DateTime.nowUnsafe(),
+  });
+  expect(snapshot.progress()).toEqual(Option.none());
+});
+
+test("position is greater than end gives Option.none() for ProgressSnapshot", () => {
+  const snapshot = Schema.decodeUnknownSync(ProgressSnapshot)({
+    book: bookData,
+    position: 25,
+    start: 10,
+    end: 20,
+    takenAt: DateTime.nowUnsafe(),
+  });
+  expect(snapshot.progress()).toEqual(Option.none());
+});
+
+test("positionToLocation converts a Position that divides evenly", () => {
+  expect(positionToLocation(Position.make(300))).toBe(2);
+});
+
+test("positionToLocation rounds to the nearest Location, not down", () => {
+  // 290 / 150 = 1.93: nearest is 2, rounding down would give 1.
+  expect(positionToLocation(Position.make(290))).toBe(2);
+});
+
+// With start 0 and end 100, the position is the percentage.
+const snapshotAt = (percent: number, takenAt: string) =>
+  Schema.decodeUnknownSync(ProgressSnapshot)({
+    book: bookData,
+    position: percent,
+    start: 0,
+    end: 100,
+    takenAt: DateTime.makeUnsafe(takenAt),
+  });
+
+test("Finished is dated by the first Snapshot at or above 90%", () => {
+  const snapshots = [
+    snapshotAt(40, "2026-01-01T00:00:00Z"),
+    snapshotAt(91, "2026-01-02T00:00:00Z"),
+    snapshotAt(95, "2026-01-03T00:00:00Z"),
+  ];
+  expect(finishedOn(snapshots)).toEqual(Option.some(DateTime.makeUnsafe("2026-01-02T00:00:00Z")));
+});
+
+test("Snapshots all below 90% give no Finished date", () => {
+  const snapshots = [
+    snapshotAt(40, "2026-01-01T00:00:00Z"),
+    snapshotAt(89, "2026-01-02T00:00:00Z"),
+  ];
+  expect(finishedOn(snapshots)).toEqual(Option.none());
+});
+
+test("exactly 90% counts as Finished", () => {
+  const snapshots = [snapshotAt(90, "2026-01-01T00:00:00Z")];
+  expect(finishedOn(snapshots)).toEqual(Option.some(DateTime.makeUnsafe("2026-01-01T00:00:00Z")));
+});
+
+const hobbit = Schema.decodeUnknownSync(Book)({
+  asin: null,
+  title: "The Hobbit",
+  authors: ["Tolkien, J.R.R."],
+});
+const hobbitWrittenDifferently = Schema.decodeUnknownSync(Book)({
+  asin: null,
+  title: "the hobbit ",
+  authors: ["J.R.R. Tolkien"],
+});
+
+test("the same Book written two ways gives the same normalized key", () => {
+  expect(hobbit.normalizedKey()).toBe("the hobbit|jrr tolkien");
+  expect(hobbitWrittenDifferently.normalizedKey()).toBe(hobbit.normalizedKey());
+});
+
+test("clippings-only Books with the same normalized key are the same Book", () => {
+  expect(hobbit.isSameBookAs(hobbitWrittenDifferently)).toBe(true);
+});
+
+test("clippings-only Books with different titles are not the same Book", () => {
+  const other = Schema.decodeUnknownSync(Book)({
+    asin: null,
+    title: "The Silmarillion",
+    authors: ["J.R.R. Tolkien"],
+  });
+  expect(hobbit.isSameBookAs(other)).toBe(false);
+});
+
+test("repeated spaces and punctuation inside a title do not change the key", () => {
+  const a = Schema.decodeUnknownSync(Book)({
+    asin: null,
+    title: "The Hobbit: There and  Back Again",
+    authors: [],
+  });
+  const b = Schema.decodeUnknownSync(Book)({
+    asin: null,
+    title: "the hobbit - there and back again",
+    authors: [],
+  });
+  expect(a.normalizedKey()).toBe(b.normalizedKey());
 });
