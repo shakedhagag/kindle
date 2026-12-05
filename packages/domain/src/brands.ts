@@ -10,3 +10,9 @@ export type Position = typeof Position.Type;
 
 export const Location = NonNegativeInt.pipe(Schema.brand("Location"));
 export type Location = typeof Location.Type;
+
+const POSITIONS_PER_LOCATION = 150;
+
+export function positionToLocation(readersPosition: Position): Location {
+  return Location.make(Math.round(readersPosition / POSITIONS_PER_LOCATION));
+}
